@@ -33,7 +33,7 @@ import org.testcontainers.kafka.KafkaContainer;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
-@Import(TestBank.class)
+@Import({TestBank.class, SqlRecorder.class})
 public abstract class IntegrationTest {
 
     @ServiceConnection
@@ -56,6 +56,7 @@ public abstract class IntegrationTest {
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.security.oauth2.resourceserver.jwt.issuer-uri", () -> TestTokens.ISSUER);
         registry.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri", () -> WIREMOCK.baseUrl() + "/certs");
+        registry.add("wiremock.url", WIREMOCK::baseUrl);
     }
 
     @Autowired

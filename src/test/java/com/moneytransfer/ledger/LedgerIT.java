@@ -4,21 +4,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import com.moneytransfer.account.AccountService;
+import com.moneytransfer.account.LedgerEntryResponse;
+import com.moneytransfer.common.web.PageResponse;
+import com.moneytransfer.security.CurrentUser;
 import com.moneytransfer.support.IntegrationTest;
+import com.moneytransfer.support.SqlRecorder;
 import com.moneytransfer.support.TestBank.TestAccount;
-import jakarta.persistence.EntityManagerFactory;
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 
 class LedgerIT extends IntegrationTest {
 
     @Autowired
-    private EntityManagerFactory entityManagerFactory;
+    private AccountService accountService;
 
     @Test
     void databaseItselfRefusesToChangeHistory() {
@@ -54,20 +59,17 @@ class LedgerIT extends IntegrationTest {
         for (int i = 0; i < 15; i++) {
             transfer(account, bank.open("0"), "1.00");
         }
-        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-        statistics.setStatisticsEnabled(true);
-        statistics.clear();
+        CurrentUser owner = new CurrentUser(account.subject(), Set.of(CurrentUser.ROLE_CUSTOMER));
+        AtomicReference<PageResponse<LedgerEntryResponse>> page = new AtomicReference<>();
 
-        JsonNode page = get("/api/v1/accounts/" + account.id() + "/entries?size=10", account.token()).getBody();
+        List<String> queries = SqlRecorder.record(() ->
+                page.set(accountService.entries(owner, account.id(), PageRequest.of(0, 10))));
 
-        long queries = statistics.getQueryExecutionCount();
-        statistics.setStatisticsEnabled(false);
-        assertThat(page.path("items")).hasSize(10);
-        assertThat(page.path("totalItems").asInt()).isEqualTo(16);
-        assertThat(page.path("items").get(0).path("counterpartyIban").asText()).startsWith("TR** ****");
-        // The account, the entries and the total count. No extra query for each of the 10 rows.
-        assertThat(queries).isLessThanOrEqualTo(3);
-        assertThat(statistics.getEntityFetchCount()).as("extra loads per row").isZero();
+        assertThat(page.get().items()).hasSize(10);
+        assertThat(page.get().totalItems()).isEqualTo(16);
+        assertThat(page.get().items().getFirst().counterpartyIban()).startsWith("TR** ****");
+        // The account, the entries and the total count. No extra queries for the counterparties of the 10 rows.
+        assertThat(queries).filteredOn(sql -> sql.startsWith("select")).hasSize(3);
     }
 
     @Test
