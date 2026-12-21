@@ -1,0 +1,31 @@
+# The default addresses and passwords here are for local development only.
+# Docker Compose and real environments override them with environment variables.
+spring:
+  application:
+    name: money-transfer-service
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15432/money_transfer}
+    username: ${DB_USERNAME:money_transfer}
+    password: ${DB_PASSWORD:money_transfer}
+    hikari:
+      maximum-pool-size: 20
+      connection-timeout: 10000
+      # A request must not wait for a lock forever: it fails after 5 seconds and the client retries.
+      connection-init-sql: SET lock_timeout = '5s'
+
+  jpa:
+    # Flyway is the only owner of the schema. Hibernate just checks that entities and tables match.
+    hibernate:
+      ddl-auto: validate
+    # Off: transactions do not leak into controllers, and hidden lazy queries (N+1) fail right away.
+    open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: UTC
+
+  flyway:
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
+
+server:
+  port: 8080
+  shutdown: graceful
