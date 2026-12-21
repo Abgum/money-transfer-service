@@ -5,3 +5,17 @@ management:
 app:
   outbox:
     poll-interval-ms: 100
+  notification:
+    provider:
+      url: ${wiremock.url}
+    retry:
+      attempts: 6
+      initial-delay-ms: 300
+      multiplier: 2
+      max-delay-ms: 2000
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      notification-provider:
+        wait-duration-in-open-state: 500ms
