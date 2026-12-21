@@ -26,6 +26,33 @@ spring:
   flyway:
     locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
 
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # issuer: the address written in the token (as the client sees it). jwk-set: where the public keys are fetched.
+          # Inside the Docker network the two differ, so they are configured separately.
+          issuer-uri: ${JWT_ISSUER_URI:http://localhost:18081/realms/bank}
+          jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:18081/realms/bank/protocol/openid-connect/certs}
+          audiences: transfer-api
+
 server:
   port: 8080
   shutdown: graceful
+
+# Monitoring endpoints use a separate port: exposing the API port does not expose the metrics.
+management:
+  server:
+    port: 9000
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
