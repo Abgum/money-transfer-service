@@ -30,7 +30,7 @@ public interface AccountRepository extends JpaRepository<Account, UUID> {
     @Query("select a.id from Account a where a.iban = :iban")
     Optional<UUID> findIdByIban(String iban);
 
-    // The owner comes from the same query. Without the EntityGraph there would be one extra query per account (N+1).
+    // The owner comes from the same query through a JOIN, so there is no extra query per account (N+1).
     @EntityGraph(attributePaths = "owner")
     Optional<Account> findWithOwnerById(UUID id);
 
