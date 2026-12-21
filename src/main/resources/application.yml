@@ -36,9 +36,38 @@ spring:
           jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:18081/realms/bank/protocol/openid-connect/certs}
           audiences: transfer-api
 
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
+    producer:
+      # A message only counts as sent once all in-sync replicas have it.
+      acks: all
+      properties:
+        # The producer's own retry after a network error does not create a duplicate in Kafka.
+        enable.idempotence: true
+        # The relay must not hang for long while Kafka is down; the event is safe in the outbox anyway.
+        max.block.ms: 3000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 5000
+
+  task:
+    scheduling:
+      pool:
+        size: 3
+
 server:
   port: 8080
   shutdown: graceful
+
+app:
+  kafka:
+    partitions: 3
+    replication-factor: 1
+  outbox:
+    relay-enabled: ${OUTBOX_RELAY_ENABLED:true}
+    poll-interval-ms: 500
+    batch-size: 100
+    # Must be larger than Kafka's delivery.timeout.ms, so that the producer has the final say.
+    send-timeout-ms: 6000
 
 # Monitoring endpoints use a separate port: exposing the API port does not expose the metrics.
 management:
