@@ -1,0 +1,140 @@
+# Local demo environment. All passwords here are for the demo only; ports are reachable from this machine only.
+name: money-transfer
+
+x-service: &service
+  build: .
+  image: money-transfer-service:local
+  mem_limit: 640m
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://localhost:9000/actuator/health/readiness"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+
+x-environment: &environment
+  DB_URL: jdbc:postgresql://postgres:5432/money_transfer
+  DB_USERNAME: money_transfer
+  DB_PASSWORD: money_transfer
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  JWT_ISSUER_URI: http://localhost:18081/realms/bank
+  JWT_JWK_SET_URI: http://keycloak:8080/realms/bank/protocol/openid-connect/certs
+  NOTIFICATION_PROVIDER_URL: http://notification-provider:8080
+
+services:
+  # REST API and outbox relay
+  app:
+    <<: *service
+    environment:
+      <<: *environment
+      FLYWAY_LOCATIONS: classpath:db/migration,classpath:db/demo
+      OUTBOX_RELAY_ENABLED: "true"
+      NOTIFICATION_CONSUMER_ENABLED: "false"
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  # Same image, different job: reads from Kafka and sends notifications
+  notification-consumer:
+    <<: *service
+    environment:
+      <<: *environment
+      SPRING_FLYWAY_ENABLED: "false"
+      OUTBOX_RELAY_ENABLED: "false"
+      NOTIFICATION_CONSUMER_ENABLED: "true"
+    depends_on:
+      # The app container creates the schema
+      app:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_DB: money_transfer
+      POSTGRES_USER: money_transfer
+      POSTGRES_PASSWORD: money_transfer
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U money_transfer -d money_transfer"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Single node, KRaft mode (no ZooKeeper)
+  kafka:
+    image: apache/kafka:3.9.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # Containers connect through kafka:9092, the host machine through localhost:19092.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:19092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # The application creates its topics explicitly; a typo must not silently create a new one.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "127.0.0.1:19092:19092"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+      # The issuer in the token is always the public address; the application fetches keys over the internal network.
+      KC_HOSTNAME: http://localhost:18081
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    ports:
+      - "127.0.0.1:18081:8080"
+    volumes:
+      - ./docker/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # The image has neither curl nor wget, so bash sends a plain HTTP request
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # WireMock standing in for the SMS and email provider. Received messages: http://localhost:18082/__admin/requests
+  notification-provider:
+    image: wiremock/wiremock:3.13.3
+    command: --disable-banner
+    ports:
+      - "127.0.0.1:18082:8080"
+    volumes:
+      - ./docker/notification-provider:/home/wiremock:ro
+
+  # docker compose --profile monitoring up -d
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:18090:9090"
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+volumes:
+  postgres-data:
+  kafka-data:

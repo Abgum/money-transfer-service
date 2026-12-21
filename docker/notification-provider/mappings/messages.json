@@ -1,0 +1,9 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPathPattern": "/messages/(sms|email)"
+  },
+  "response": {
+    "status": 202
+  }
+}
