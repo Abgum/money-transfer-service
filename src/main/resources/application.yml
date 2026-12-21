@@ -51,6 +51,9 @@ spring:
     consumer:
       # A group connecting for the first time reads from the start, so events written while it was down are not skipped.
       auto-offset-reset: earliest
+    listener:
+      # One thread per partition; any more would sit idle.
+      concurrency: 3
 
   task:
     scheduling:
