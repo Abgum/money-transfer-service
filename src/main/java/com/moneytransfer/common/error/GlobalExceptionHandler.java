@@ -54,14 +54,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        List<Violation> violations = ex.getBindingResult().getAllErrors().stream()
-                .map(error -> new Violation(
-                        error instanceof FieldError field ? field.getField() : error.getObjectName(),
-                        error.getDefaultMessage()))
-                .toList();
-        return validationFailed(violations);
+        return validationFailed(
+                toViolations(ex.getBindingResult().getObjectName(), ex.getBindingResult().getAllErrors()).toList());
     }
 
+    /** When a method has both header/parameter rules and a @Valid body, Spring reports them together here. */
     @Override
     protected ResponseEntity<Object> handleHandlerMethodValidationException(
             HandlerMethodValidationException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
@@ -84,8 +81,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return response;
     }
 
-    private static Stream<Violation> toViolations(String field, List<? extends MessageSourceResolvable> errors) {
-        return errors.stream().map(error -> new Violation(field, error.getDefaultMessage()));
+    private static Stream<Violation> toViolations(String name, List<? extends MessageSourceResolvable> errors) {
+        return errors.stream().map(error -> new Violation(
+                error instanceof FieldError fieldError ? fieldError.getField() : name, error.getDefaultMessage()));
     }
 
     private static ResponseEntity<Object> validationFailed(List<Violation> violations) {
